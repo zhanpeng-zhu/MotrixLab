@@ -260,6 +260,7 @@ class SkrlModelsCfg:
     separate: bool = MISSING
     policy: SkrlPolicyCfg = field(default_factory=SkrlPolicyCfg)
     value: SkrlValueCfg = field(default_factory=SkrlValueCfg)
+    shared_image_encoder: bool = False
 
     def to_dict(self) -> dict:
         """Convert to dict with nested configs."""
@@ -317,6 +318,7 @@ class SkrlAgentCfg:
     rewards_shaper_scale: float = MISSING
     time_limit_bootstrap: bool = MISSING
     mixed_precision: bool = MISSING
+    normalize_observations: bool = True
 
     def to_dict(self) -> dict:
         """Convert configuration to dictionary for SKRL PPO agent.
