@@ -142,15 +142,16 @@ class CartPoleDepthEnv(CartPoleEnv):
         angle = torch.atan2(angle.sin(), angle.cos())
         angular_speed = self.sim_data["dof_vel"][:, 1].abs()
         cfg = self._cfg
-        state.reward.copy_(
-            (
-                1.0
-                - cfg.failure_penalty * state.terminated.to(state.reward.dtype)
-                - cfg.pole_angle_penalty * angle.square()
-                - cfg.pole_speed_penalty * angular_speed
-            )
-            * self.cfg.ctrl_dt
-        )
+        reward = (
+            1.0
+            - cfg.failure_penalty * state.terminated.to(state.reward.dtype)
+            - cfg.pole_angle_penalty * angle.square()
+            - cfg.pole_speed_penalty * angular_speed
+        ) * cfg.ctrl_dt
+        invalid_reward = ~torch.isfinite(reward)
+        state.terminated.logical_or_(invalid_reward)
+        failure_reward = (1.0 - cfg.failure_penalty) * cfg.ctrl_dt
+        state.reward.copy_(torch.where(invalid_reward, failure_reward, reward))
         self._frames[:, 0].copy_(self._frames[:, 1])
         self._frames[:, 1].copy_(self._read_depth())
 
