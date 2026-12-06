@@ -126,3 +126,14 @@ mxlab play env=cartpole
 | Training Task       | TensorBoard 指标               | Seeds |
 | ------------------- | ------------------------------ | ----- |
 | `cartpole/skrl.ppo` | `Reward / Total reward (mean)` | `42`  |
+
+## 深度倒立摆
+
+`cartpole-depth` 复用原生小车、轨道和电机。训练配置在 MotrixSim 上使用 SKRL Torch PPO，Actor 和 Critic 共享 CNN。两者接收形状为 `(2, 96, 96)` 的观测，依次为上一帧与当前帧的米制深度图，采样间隔为 10 ms。背景与未命中的射线填零。重置时按默认倒立摆的噪声范围采样关节位置和速度，并把新回合的首帧填入两个通道。
+
+单步奖励以 1 为基数，扣除摆角平方、摆杆角速度绝对值和失败惩罚，再乘以控制步长。小车位置超出 ±0.8 m、摆角超出 ±0.2 rad 或计算出的奖励为非有限值时终止回合。奖励为非有限值时，该步只计入基础奖励和失败惩罚。满 10 秒时截断回合。
+
+```bash
+mxlab train task=cartpole-depth/skrl.ppo.torch
+mxlab play env=cartpole-depth
+```

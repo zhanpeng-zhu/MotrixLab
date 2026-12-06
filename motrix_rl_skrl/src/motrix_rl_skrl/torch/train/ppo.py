@@ -15,6 +15,7 @@ from skrl.resources.preprocessors.torch import RunningStandardScaler
 from skrl.resources.schedulers.torch import KLAdaptiveLR
 from skrl.trainers.torch import SequentialTrainer
 from skrl.utils import set_seed
+from skrl.utils.model_instantiators.torch import shared_model
 
 from motrix_env_core import registry as env_registry
 from motrix_env_core.renderer import RenderConfig
@@ -48,6 +49,45 @@ def _instantiate_memory(memory_cfg: SkrlMemoryCfg, memory_size: int, num_envs: i
 
     MemoryClass = memory_classes[class_name]
     return MemoryClass(memory_size=memory_size, num_envs=num_envs, device=device)
+
+
+def _shared_image_model(env: Wrapper, rlcfg: SkrlCfg) -> dict[str, Model]:
+    if rlcfg.models.separate or env.observation_space != env.state_space:
+        raise ValueError("The shared image encoder requires matching policy and value observations")
+    if len(env.observation_space.shape) != 3:
+        raise ValueError("The shared image encoder expects (channels, height, width) observations")
+    policy = rlcfg.models.policy
+    network, output = policy.to_network()
+    network[0]["input"] = "features_extractor"
+    network.insert(
+        0,
+        {
+            "name": "features_extractor",
+            "input": "OBSERVATIONS",
+            "layers": [
+                {"conv2d": {"out_channels": 32, "kernel_size": 8, "stride": 4}},
+                {"conv2d": {"out_channels": 64, "kernel_size": 4, "stride": 2}},
+                {"conv2d": {"out_channels": 64, "kernel_size": 3, "stride": 1}},
+                "flatten",
+            ],
+            "activations": "relu",
+        },
+    )
+    model = shared_model(
+        observation_space=env.observation_space,
+        state_space=env.state_space,
+        action_space=env.action_space,
+        device=env.device,
+        roles=["policy", "value"],
+        parameters=[
+            {**policy.to_dict(), "network": network, "output": output},
+            {"clip_actions": rlcfg.models.value.clip_actions, "network": network, "output": "ONE"},
+        ],
+    )
+    assert isinstance(model, Model)
+    model.init_state_dict(role="policy")
+    model.init_state_dict(role="value")
+    return {"policy": model, "value": model}
 
 
 class PPO(BasePPO):
@@ -143,6 +183,9 @@ class Trainer(SkrlPpoTrainerBase):
         return torch.no_grad()
 
     def _make_model(self, env: Wrapper, rlcfg: SkrlCfg) -> dict[str, Model]:
+        if rlcfg.models.shared_image_encoder:
+            return _shared_image_model(env, rlcfg)
+
         _activation_fn = {
             "elu": nn.ELU,
             "relu": nn.ReLU,
